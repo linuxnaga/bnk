@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bnk-qkview"
+version = "0.1.0"
+description = "Offline troubleshooter for extracted BIG-IP Next for Kubernetes qkviews"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["PyYAML>=6.0"]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+bnk-qkview = "bnk_qkview.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["bnk_qkview*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
