@@ -57,4 +57,4 @@ class NotEnoughData(Exception):
     """Raised by a check which finds that the bundle cannot answer its question."""
 
 
-from . import config, logs, platform, workloads  # noqa: E402,F401  (registers the checks)
+from . import config, logs, platform, versions, workloads  # noqa: E402,F401  (registers the checks)

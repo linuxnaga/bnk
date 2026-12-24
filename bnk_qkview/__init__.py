@@ -1,3 +1,3 @@
-"""Offline troubleshooter for extracted BIG-IP Next for Kubernetes qkviews."""
+"""Offline troubleshooter for BIG-IP Next for Kubernetes qkviews."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

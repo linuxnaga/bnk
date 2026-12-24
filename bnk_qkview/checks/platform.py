@@ -37,10 +37,12 @@ def nodes(bundle: Bundle) -> Iterator[Finding]:
             evidence = [clean(f"{cond.get('reason', '')}: {cond.get('message', '')}")]
             if kind == "Ready" and status != "True":
                 yield Finding("NOD001", CRITICAL, "Node is not Ready", n.ref, evidence,
-                              "Check the kubelet, the container runtime and the network plugin on this node.", [n.source])
+                              "Check the kubelet, the container runtime and the network plugin on this node.", [n.source],
+                              topic="node-down", resource=n)
             elif kind in ("MemoryPressure", "DiskPressure", "PIDPressure", "NetworkUnavailable") and status == "True":
                 yield Finding("NOD001", WARNING, f"Node reports {kind}", n.ref, evidence,
-                              "Pods can be evicted or refused on this node until the pressure ends.", [n.source])
+                              "Pods can be evicted or refused on this node until the pressure ends.", [n.source],
+                              topic="node-pressure", resource=n)
 
 
 @check("NOD002", "A node is labelled for TMM", "Node")
@@ -50,7 +52,8 @@ def labels(bundle: Bundle) -> Iterator[Finding]:
                       ["no node has app=f5-tmm or f5-tmm=true, and no TMM pod is placed on a node"],
                       "Label the TMM nodes: kubectl label node <NODE> app=f5-tmm on host installs, or "
                       "kubectl label node <DPU_NODE> f5-tmm=true on DPU installs. Ignore this if your CNEInstance "
-                      "uses another node selector.", [], LABEL_DOC)
+                      "uses another node selector.", [], LABEL_DOC,
+                      topic="tmm-label")
 
 
 @check("NOD003", "TMM nodes have hugepages and SR-IOV devices", "Node")
@@ -65,13 +68,15 @@ def devices(bundle: Bundle) -> Iterator[Finding]:
             yield Finding("NOD003", CRITICAL, "TMM node has no hugepages", n.ref,
                           [", ".join(f"{k}={v}" for k, v in sorted(pages.items())) or "no hugepages resource listed"],
                           "Reserve 2 MiB hugepages on the node, enough for every TMM pod it will run, and restart "
-                          "the kubelet.", [n.source], LABEL_DOC)
+                          "the kubelet.", [n.source], LABEL_DOC,
+                          topic="hugepages", resource=n)
         for key, value in sorted(have.items()):
             if re.match(r"nvidia\.com/bf3_p\d_sf$", str(key)) and _quantity(value) == 0:
                 yield Finding("NOD003", CRITICAL, "SR-IOV scalable function is not available", n.ref,
                               [f"{key}={value}"],
                               "Check the SR-IOV device plugin pod's log (label app=sriovdp in kube-system) and that "
-                              "the scalable functions exist on the DPU.", [n.source], INSTALL_DOC)
+                              "the scalable functions exist on the DPU.", [n.source], INSTALL_DOC,
+                              topic="sriov", resource=n)
 
 
 @check("PVC001", "Volume claims are bound", "PersistentVolumeClaim")
@@ -83,7 +88,8 @@ def claims(bundle: Bundle) -> Iterator[Finding]:
                           [f"phase {clean(phase)}, storage class {clean(c.spec.get('storageClassName') or 'cluster default')}"],
                           "Pods that use this claim cannot start. Check that the storage class exists and supports the "
                           "access mode, or create a matching volume. With late-binding storage classes the claim stays "
-                          "Pending until its pod is scheduled.", [c.source], ISSUES_DOC)
+                          "Pending until its pod is scheduled.", [c.source], ISSUES_DOC,
+                          topic="pvc", resource=c)
 
 
 @check("PVC002", "The CNEInstance storage class exists", "CNEInstance")
@@ -97,7 +103,8 @@ def storage_class(bundle: Bundle) -> Iterator[Finding]:
             yield Finding("PVC002", CRITICAL, "CNEInstance names a storage class that does not exist", c.ref,
                           [clean(f"storageClassName: {name}; found: {', '.join(sorted(known))}")],
                           "Create the storage class or correct the CNEInstance. It must support ReadWriteMany.",
-                          [c.source], INSTALL_DOC)
+                          [c.source], INSTALL_DOC,
+                          topic="storage-class", resource=c)
 
 
 @check("CRT001", "Certificates and issuers are ready", "Certificate", "ClusterIssuer", "Issuer")
@@ -109,7 +116,8 @@ def certificates(bundle: Bundle) -> Iterator[Finding]:
                 yield Finding("CRT001", CRITICAL, f"{r.kind} is not Ready", r.ref,
                               [clean(f"{cond.get('reason', '')}: {cond.get('message', '')}")],
                               "BNK components wait for TLS secrets signed by this issuer. After fixing an issuer, "
-                              "cert-manager can wait an hour or more before it retries.", [r.source], ISSUES_DOC)
+                              "cert-manager can wait an hour or more before it retries.", [r.source], ISSUES_DOC,
+                              topic="certificate" if r.kind == "Certificate" else "issuer", resource=r)
         end = parse_time(dig(r.raw, "status", "notAfter"))
         if r.kind != "Certificate" or not end or not now:
             continue
@@ -118,7 +126,8 @@ def certificates(bundle: Bundle) -> Iterator[Finding]:
             yield Finding("CRT001", CRITICAL, "Certificate has expired", r.ref,
                           [f"expired {end:%Y-%m-%d %H:%M} UTC", f"bundle time {now:%Y-%m-%d %H:%M} UTC"],
                           "Check why cert-manager did not renew it, then restart the pods that use its secret.",
-                          [r.source], ISSUES_DOC)
+                          [r.source], ISSUES_DOC,
+                          topic="certificate", resource=r)
         elif (end - now).days < EXPIRY_DAYS and (renewal is None or renewal < now):
             yield Finding("CRT001", WARNING, "Certificate expires soon and has not been renewed", r.ref,
                           [f"expires {end:%Y-%m-%d %H:%M} UTC"], "Check the cert-manager log and the issuer.",
@@ -133,4 +142,5 @@ def webhooks(bundle: Bundle) -> Iterator[Finding]:
         if empty:
             yield Finding("WBH001", CRITICAL, "F5 webhook has no CA bundle", w.ref, ["webhooks: " + ", ".join(empty)],
                           "F5 resources will be rejected. Check the cert-manager.io/inject-ca-from annotation and the "
-                          "cert-manager cainjector pod.", [w.source], ISSUES_DOC)
+                          "cert-manager cainjector pod.", [w.source], ISSUES_DOC,
+                          topic="webhook-ca", resource=w)

@@ -20,7 +20,7 @@ def run(tmp_path, objects, logs=None, layout="lists", now=None):
 def test_healthy_cluster_has_no_findings(tmp_path, layout):
     findings, results = run(tmp_path, healthy(), {"logs/f5-tmm.log": "2026-12-01T10:00:00Z all good\n"}, layout)
     assert findings == []
-    assert [c for c, r in results.items() if r.status == "skipped"] == ["LIC002"]
+    assert [c for c, r in results.items() if r.status == "skipped"] == ["LIC002", "VER006"]
 
 
 @pytest.mark.parametrize("layout", LAYOUTS)
