@@ -59,13 +59,17 @@ def as_int(value: Any) -> int:
 _TIME = re.compile(r"(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d:\d\d)(?:[.,]\d+)?\s?(Z|[+-]\d\d:?\d\d)?")
 
 
+_EPOCH = re.compile(r"\"(?:ts|time|timestamp)\"\s*:\s*\"?(1\d{9})(?:\.\d+)?(?![\d-])")
+
+
 def parse_time(text: Any) -> Optional[datetime]:
     """First ISO-8601 time in the text, in UTC. A time with no zone is read as UTC."""
     if isinstance(text, datetime):
         return text if text.tzinfo else text.replace(tzinfo=timezone.utc)
     m = _TIME.search(str(text or ""))
     if not m:
-        return None
+        epoch = _EPOCH.search(str(text or ""))
+        return datetime.fromtimestamp(int(epoch.group(1)), timezone.utc) if epoch else None
     zone = m.group(3) or "Z"
     zone = "+0000" if zone == "Z" else zone.replace(":", "")
     try:
@@ -144,6 +148,8 @@ class Bundle:
     log_hits: List[LogHit] = field(default_factory=list)
     latest: Optional[datetime] = None  # newest event or log time, close to collection time
     now: Optional[datetime] = None  # set by --now
+    _index: Dict[Tuple[str, str, str], Resource] = field(default_factory=dict, repr=False)
+    _indexed: int = field(default=-1, repr=False)
 
     @property
     def reference_time(self) -> Optional[datetime]:
@@ -153,10 +159,12 @@ class Bundle:
         return [r for r in self.resources if r.kind in kinds]
 
     def find(self, kind: str, namespace: str, name: str) -> Optional[Resource]:
-        for r in self.resources:
-            if r.kind == kind and r.name == name and r.namespace == namespace:
-                return r
-        return None
+        if self._indexed != len(self.resources):
+            self._index = {}
+            for r in self.resources:
+                self._index.setdefault((r.kind, r.namespace, r.name), r)
+            self._indexed = len(self.resources)
+        return self._index.get((kind, namespace, name))
 
     def has(self, category: str) -> bool:
         return any(f.category == category for f in self.files)
@@ -176,6 +184,38 @@ class Finding:
     fix: str = ""
     sources: List[str] = field(default_factory=list)
     doc: str = ""
+    # The rest lets causes.py link findings, and is not shown as it is.
+    topic: str = ""
+    resource: Optional[Resource] = None
+    component: str = ""
+    links: List["Link"] = field(default_factory=list)  # causes, the best one first
+    since: Optional[datetime] = None  # earliest sign of this problem in the timeline
+
+    @property
+    def cause(self) -> Optional["Finding"]:
+        return self.links[0].cause if self.links else None
+
+
+@dataclass
+class Link:
+    """Why one finding is thought to come from another."""
+
+    cause: Finding
+    why: str
+    direct: bool  # True when the data names the same object, False when it only fits the usual pattern
+
+
+@dataclass
+class Moment:
+    """One entry in the timeline."""
+
+    when: datetime
+    kind: str  # event, restart, state, change, log
+    problem: bool
+    subject: str
+    text: str
+    source: str
+    count: int = 1
 
 
 @dataclass

@@ -18,10 +18,28 @@ bnk-qkview analyze qk
 | Command | What it does |
 |---|---|
 | `bnk-qkview analyze DIR` | Runs every check. `-f markdown` or `-f json` changes the format, `-o FILE` saves it. |
+| `bnk-qkview timeline DIR` | Lists events, restarts, state changes, configuration changes and log errors in time order. |
 | `bnk-qkview inventory DIR` | Shows how each file in the qkview was understood. |
 | `bnk-qkview checks` | Lists every check and log signature. |
 
 `analyze` exits with 1 when it has a critical finding, so it can be used in scripts. Change that with `--fail-on`.
+
+### Causes
+
+`analyze` groups findings under the one that probably caused them, so a broken certificate issuer is shown once, with
+the certificates and pods it holds up listed below it. Each link says how sure it is:
+
+- **direct:** the data ties the two together, for example the pod mounts that certificate's Secret.
+- **likely:** the two usually go together in BNK, but nothing in the qkview proves it here.
+
+When more than one cause fits, the others are shown too. `-v` shows linked findings in full, and `--flat` turns
+linking off.
+
+### Timeline
+
+`timeline` helps to see what broke first. Narrow it with `--since`, `--until` and `--problems`.
+Kubernetes keeps events for about an hour and only the last restart of each container, so the start of an older problem
+can be missing. Log times without a time zone are read as UTC.
 
 ## What it checks
 
@@ -51,6 +69,7 @@ What the checks are based on:
 | F5 CWC log message list (CNF edition) | License and RabbitMQ messages |
 | F5 Service Proxy (SPK) resource references | VLAN and egress rules. BNK uses the same resources, but the rules could differ. |
 | F5's [bnk-forge](https://github.com/f5devcentral/bnk-forge) source | Shape of the CWC license status, the `LicenseActive` condition, and the "waiting for License CR" message |
+| General Kubernetes behaviour, and judgement about BNK | Cause links |
 | General Kubernetes behaviour | Pod, node, event and Gateway API checks |
 
 Some qkviews leave Kubernetes objects out unless they are asked for when the qkview is created. Most checks need them.
@@ -67,4 +86,4 @@ pip install -e '.[test]'
 pytest
 ```
 
-Add a log signature in `bnk_qkview/logrules.py`. Add a check in `bnk_qkview/checks/` with the `@check` decorator.
+Add a log signature in `bnk_qkview/logrules.py`, and a cause in `bnk_qkview/causes.py`. Add a check in `bnk_qkview/checks/` with the `@check` decorator.

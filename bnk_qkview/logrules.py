@@ -130,7 +130,7 @@ RULES = (
           "Find the process named in the line, and raise its memory limit or free memory on the node.",
           INSTALL_DOC),
     _rule("LOG022", CRITICAL, "A process crashed",
-          r"\bsegfault at\b|SIGSEGV|(?:^|\s)panic: |fatal error: ", ["segfault", "sigsegv", "panic: ", "fatal error: "],
+          r"\bsegfault at\b|SIGSEGV|(?:^|[^\w])panic: |fatal error: ", ["segfault", "sigsegv", "panic: ", "fatal error: "],
           "Collect the core file and open a case with F5 Support, with the log lines around this one.",
           INSTALL_DOC),
     _rule("LOG023", CRITICAL, "No hugepages are configured on a node",
