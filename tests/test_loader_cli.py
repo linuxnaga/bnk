@@ -106,7 +106,7 @@ def test_exit_codes(tmp_path, broken, capsys):
         with pytest.raises(SystemExit) as exc:
             cli.main(["analyze", bad])
         assert exc.value.code == 2
-    assert "Extract it first" in capsys.readouterr().err
+    assert "cannot be read as a tar archive" in capsys.readouterr().err
 
 
 def test_line_numbers_and_times_across_blocks(tmp_path, monkeypatch):

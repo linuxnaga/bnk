@@ -148,6 +148,8 @@ class Bundle:
     log_hits: List[LogHit] = field(default_factory=list)
     latest: Optional[datetime] = None  # newest event or log time, close to collection time
     now: Optional[datetime] = None  # set by --now
+    release: Optional[Tuple[int, int, int]] = None  # set by --release
+    manifest: Optional[Dict[str, Any]] = None  # the F5 release manifest, set by --manifest
     _index: Dict[Tuple[str, str, str], Resource] = field(default_factory=dict, repr=False)
     _indexed: int = field(default=-1, repr=False)
 
@@ -189,6 +191,7 @@ class Finding:
     resource: Optional[Resource] = None
     component: str = ""
     links: List["Link"] = field(default_factory=list)  # causes, the best one first
+    explains: List["Finding"] = field(default_factory=list)  # set by a known issue
     since: Optional[datetime] = None  # earliest sign of this problem in the timeline
 
     @property

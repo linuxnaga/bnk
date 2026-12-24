@@ -21,7 +21,7 @@ Test = Callable[[Bundle, Finding, Finding], Optional[bool]]
 # "missing" is not here: that pod may simply not have been collected, so it explains nothing.
 POD_DOWN = ("crash", "oom", "image", "container-config", "unscheduled", "failed", "stuck")
 POD_ANY = POD_DOWN + ("not-ready", "restarts")
-LICENSE = ("license", "license-status", "log-LOG010", "log-LOG011", "log-LOG012")
+LICENSE = ("license", "license-status", "log-LOG010", "log-LOG011", "log-LOG012", "log-LOG026")
 
 
 @dataclass(frozen=True)
@@ -238,12 +238,14 @@ RULES: Tuple[CauseRule, ...] = (
     _rule(POD_ANY, "replicas", owned_pod, "the pod belongs to this workload"),
     _rule(POD_DOWN, "condition-available", instance_pod, "the instance needs all its pods"),
     _rule(POD_DOWN, ("license", "log-LOG012"), parts(cause="cwc"), "CWC does the licensing"),
-    _rule(("license-status", "log-LOG010", "log-LOG011", "log-LOG012"), "license", parts(), "this is why the license is not active"),
-    _rule(("log-LOG010", "log-LOG011"), "license-status", parts(), "this is what CWC reports"),
+    _rule(("license-status", "log-LOG010", "log-LOG011", "log-LOG012", "log-LOG026"), "license", parts(), "this is why the license is not active"),
+    _rule(("log-LOG010", "log-LOG011", "log-LOG026"), "license-status", parts(), "this is what CWC reports"),
     _rule(POD_DOWN, "log-LOG014", parts(cause="rabbitmq"), "RabbitMQ is down"),
     _rule(LICENSE, "not-ready", unlicensed, "TMM stays in standby without a license"),
-    _rule(POD_DOWN, "log-LOG020", parts(cause="tmm"), "the controller cannot reach a TMM that is down"),
+    _rule("log-LOG024", ("crash", "restarts"), same_component, "the container stops when its port is taken"),
+    _rule(POD_DOWN, ("log-LOG020", "log-LOG025"), parts(cause="tmm"), "the controller cannot reach a TMM that is down"),
     _rule(POD_DOWN, "condition-programmed", tmm_to_config, "configuration needs a running TMM"),
+    _rule("log-LOG025", "condition-programmed", not_gateway_class, "the configuration did not reach TMM"),
     _rule(LICENSE, "condition-programmed", unlicensed, "nothing is programmed without a license"),
     _rule("gateway-class", ("condition-accepted", "condition-programmed"), same_object, "the Gateway has no valid class"),
     _rule("route-parent", ("condition-accepted", "condition-resolvedrefs"), same_object, "the route has no Gateway"),
@@ -262,6 +264,9 @@ def link(bundle: Bundle, findings: List[Finding]) -> None:
     for f in findings:
         by_topic.setdefault(f.topic, []).append(f)
     found: Dict[int, List[Link]] = {}
+    for f in findings:
+        for effect in f.explains:
+            found.setdefault(id(effect), []).append(Link(f, "the symptom and the release fit this known issue", LIKELY))
     for rule in RULES:
         for topic in rule.effects:
             for effect in by_topic.get(topic, ()):

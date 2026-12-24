@@ -56,7 +56,7 @@ def as_json(bundle: Bundle, findings: List[Finding], results: List[CheckResult],
     }, indent=2, default=str)
 
 
-def _facts(bundle: Bundle) -> List[str]:
+def facts(bundle: Bundle) -> List[str]:
     s = summary(bundle)
     out = [f"Bundle: {clean(s['path'])}"]
     if s["bundle_time"]:
@@ -74,12 +74,17 @@ def _counts(findings: List[Finding]) -> str:
     return ", ".join(f"{c[s]} {s}" for s in SEVERITIES)
 
 
-def _headline(findings: List[Finding], nodes: List[Node]) -> str:
+def headline(findings: List[Finding], nodes: List[Node]) -> str:
     linked = len(findings) - len(nodes)
     out = f"Findings: {_counts(findings)}"
     if linked:
-        out += f". {linked} of the {len(findings)} are explained by others, which leaves {len(nodes)} to look at"
+        out += f". {linked} of the {len(findings)} {'is' if linked == 1 else 'are'} explained by others, which leaves {len(nodes)} to look at"
     return out
+
+
+def _others_count(node: Node) -> str:
+    count = len(node.all()) - 1
+    return f"{count} other finding{'s' if count != 1 else ''}"
 
 
 def _start(moments: List[Moment]) -> str:
@@ -87,7 +92,7 @@ def _start(moments: List[Moment]) -> str:
     return f"First sign of trouble: {m.when:%Y-%m-%d %H:%M:%S} UTC, {clean(m.subject)}: {clean(m.text)}" if m else ""
 
 
-def _others(f: Finding) -> str:
+def others(f: Finding) -> str:
     """Other causes that fit as well as the one it is listed under."""
     return "; ".join(f"{x.cause.check} {x.cause.title} ({x.cause.subject})" for x in f.links[1:4])
 
@@ -121,17 +126,17 @@ def as_text(bundle: Bundle, findings: List[Finding], results: List[CheckResult],
             lines.append(f"{pad}-> {f.check} {f.title}: {clean(f.subject)}")
             lines.append(f"{pad}   {'direct' if link.direct else 'likely'}: {link.why}")
             if len(f.links) > 1:
-                lines.append(f"{pad}   could also come from: {clean(_others(f))}")
+                lines.append(f"{pad}   could also come from: {clean(others(f))}")
             if verbose:
                 lines += full(f, pad + "   ")
             lines += effects(child, depth + 1)
         return lines
 
     nodes = tree(findings)
-    out = _facts(bundle) + [""]
+    out = facts(bundle) + [""]
     if _start(moments):
         out.append(_start(moments))
-    out.append(f"Findings: {_counts(findings)}" if flat else _headline(findings, nodes))
+    out.append(f"Findings: {_counts(findings)}" if flat else headline(findings, nodes))
     if flat:
         for f in findings:
             out += [""] + full(f)
@@ -139,7 +144,7 @@ def as_text(bundle: Bundle, findings: List[Finding], results: List[CheckResult],
         for node in nodes:
             out += [""] + full(node.finding)
             if node.children:
-                out.append(f"  Explains {len(node.all()) - 1} other findings:")
+                out.append(f"  Explains {_others_count(node)}:")
                 out += effects(node, 0)
 
     out.append("")
@@ -174,17 +179,17 @@ def as_markdown(bundle: Bundle, findings: List[Finding], results: List[CheckResu
         lines = []
         for child in node.children:
             f, link = child.finding, child.finding.links[0]
-            also = f" Could also come from: {_md(_others(f))}." if len(f.links) > 1 else ""
+            also = f" Could also come from: {_md(others(f))}." if len(f.links) > 1 else ""
             lines.append(f"{'  ' * depth}- **{_md(f.title)}** ({f.check}): {_md(f.subject)}. "
                          f"{'Direct' if link.direct else 'Likely'}: {link.why}.{also}")
             lines += effects(child, depth + 1)
         return lines
 
     nodes = [Node(f, []) for f in findings] if flat else tree(findings)
-    out = ["# BNK qkview review", ""] + [f"- {_md(x)}" for x in _facts(bundle)]
+    out = ["# BNK qkview review", ""] + [f"- {_md(x)}" for x in facts(bundle)]
     if _start(moments):
         out.append(f"- {_md(_start(moments))}")
-    out += ["", "## Findings", "", (_counts(findings) if flat else _headline(findings, nodes)) + "."]
+    out += ["", "## Findings", "", (_counts(findings) if flat else headline(findings, nodes)) + "."]
     for node in nodes:
         f = node.finding
         out += ["", f"### {f.severity.capitalize()}: {_md(f.title)} ({f.check})", ""]
@@ -198,14 +203,14 @@ def as_markdown(bundle: Bundle, findings: List[Finding], results: List[CheckResu
         if f.doc:
             out.append(f"\n[F5 documentation]({f.doc})")
         if node.children:
-            out += [f"\n**Explains {len(node.all()) - 1} other findings:**\n"] + effects(node, 0)
+            out += [f"\n**Explains {_others_count(node)}:**\n"] + effects(node, 0)
     out += ["", "## Checks", "", "| Check | What it looks at | Result |", "|---|---|---|"]
     out += [f"| {r.check} | {_md(r.title)} | {r.status}{': ' + _md(r.reason) if r.reason else ''} |" for r in results]
     return "\n".join(out) + "\n"
 
 
 def inventory(bundle: Bundle) -> str:
-    out = _facts(bundle) + ["", "Files by how they were understood:"]
+    out = facts(bundle) + ["", "Files by how they were understood:"]
     out += [f"  {n:6}  {c}" for c, n in Counter(f.category for f in bundle.files).most_common()]
     out += ["", "Kubernetes objects:"]
     out += [f"  {n:6}  {clean(k)}" for k, n in sorted(Counter(r.kind for r in bundle.resources).items())] or ["  none"]
@@ -219,7 +224,7 @@ NOTE = ("Kubernetes keeps events for about an hour and only the last restart of 
 
 
 def timeline_text(bundle: Bundle, moments: List[Moment], hidden: int, undated: int, color: bool = False) -> str:
-    out = _facts(bundle)
+    out = facts(bundle)
     if _start(moments):
         out.append(_start(moments))
     out += ["", "Times are UTC. A ! marks a problem.", ""]

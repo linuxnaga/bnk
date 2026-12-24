@@ -179,7 +179,7 @@ def vlans(bundle: Bundle) -> Iterator[Finding]:
             yield Finding("VLN001", WARNING, "VLANs have different MTUs", f"namespace {namespace}",
                           [f"{v.name}: {clean(v.spec.get('mtu', '1500 (default)'))}" for v in group],
                           "This can be deliberate. If large transfers stall, compare the MTU on the host, the switch "
-                          "and each VLAN.", [v.source for v in group], INSTALL_DOC)
+                          "and each VLAN.", sorted({v.source for v in group}), INSTALL_DOC)
         internal = [v.name for v in group if v.spec.get("internal") is True]
         if len(internal) > 1:
             yield Finding("VLN001", WARNING, "More than one VLAN is marked internal", f"namespace {namespace}",
@@ -265,19 +265,3 @@ def _ready_backends(bundle: Bundle) -> Dict[Tuple[str, str], bool]:
         ready[(s.namespace, service)] |= any(
             dig(e, "conditions", "ready") is not False and e.get("addresses") for e in dicts(s.raw.get("endpoints")))
     return dict(ready)
-
-
-@check("VER001", "TMM pods run one image version", "Pod")
-def versions(bundle: Bundle) -> Iterator[Finding]:
-    images: Dict[str, Dict[str, List[str]]] = defaultdict(lambda: defaultdict(list))
-    for p in pods(bundle):
-        if component_of(p.name) != "tmm":
-            continue
-        for c in dicts(p.spec.get("containers")):
-            if c.get("name") == "f5-tmm":
-                images[p.namespace][str(c.get("image"))].append(p.name)
-    for namespace, found in sorted(images.items()):
-        if len(found) > 1:
-            yield Finding("VER001", WARNING, "TMM pods run different images", f"namespace {namespace}",
-                          [clean(f"{image}: {', '.join(names)}") for image, names in sorted(found.items())],
-                          "An upgrade is still running or has stalled. Check the lifecycle operator and the TMM rollout.")
