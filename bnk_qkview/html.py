@@ -8,7 +8,7 @@ from typing import List
 
 from . import __version__
 from .causes import Node, tree
-from .model import SEVERITIES, Bundle, CheckResult, Finding, Moment, clean
+from .model import Bundle, CheckResult, Finding, Moment, clean
 from .report import NOTE, facts, headline, others
 from .timeline import first_trouble
 

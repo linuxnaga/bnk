@@ -22,7 +22,7 @@ _SYSTEM_NAMESPACES = {"default", "kube-system", "kube-public", "kube-node-lease"
 _KEEP_KINDS = {"CustomResourceDefinition", "Event"}
 # Too common as plain words. Replacing them would damage the text and protect nothing.
 _KEEP_WORDS = {"internal", "external", "default", "http", "https", "tcp", "udp", "true", "false", "main", "tmm", "bnk",
-               "gateway", "node", "pod", "service", "license", "test", "server", "client", "certificate", "nfs"}
+               "gateway", "node", "pod", "service", "license", "test", "server", "client", "certificate", "nfs", "all"}
 _PUBLIC = ("f5.com", "f5net.com", "k8s.io", "kubernetes.io", "cert-manager.io", "nvidia.com", "openshift.io", "ovn.org",
            "docker.io", "github.com", "cncf.io")
 _FILES = {"log", "json", "yaml", "yml", "txt", "gz", "tar", "tgz", "conf", "out", "go", "py", "c", "cc", "cpp", "h", "lua",
@@ -33,9 +33,21 @@ _OURS = re.compile(r"f5|spk-|tls-f5|cwc-|crd-installer|otel-collector|observer|e
                    r"cluster-wide-controller|kube-|cert-manager|multus|sriov")
 
 _REFERENCES = {"egressSnatpool": "snatpool", "gatewayClassName": "gatewayclass", "storageClassName": "storageclass",
-               "secretName": "secret", "claimName": "persistentvolumeclaim", "nodeName": "node"}
+               "secretName": "secret", "claimName": "persistentvolumeclaim", "nodeName": "node", "ruleList": "f5bigfwrulelist",
+               "vrf": "vrf", "vlan": "f5spkvlan", "vxlanRef": "vxlan", "publisher": "f5bigloghslpub",
+               "firewallEnforcedPolicy": "f5bigfwpolicy", "logProfile": "f5biglogprofile", "sectionName": "section"}
+_REFERENCE_LISTS = {"addressLists": "f5bigcneaddresslist", "portLists": "f5bigcneportlist", "interconnectVrf": "vrf",
+                    "vlanList": "f5spkvlan", "networkAttachments": "networkattachmentdefinition", "namespaces": "namespace",
+                    "watchNamespaces": "namespace"}
 _REFERENCE_BLOCKS = {"parentRefs": "gateway", "parentRef": "gateway", "backendRefs": "service", "issuerRef": "issuer",
-                     "involvedObject": "object", "regarding": "object", "certificateRefs": "secret"}
+                     "involvedObject": "object", "regarding": "object", "certificateRefs": "secret",
+                     "templateRef": "routingtemplate", "extensionRefs": "policy", "targetRefs": "gateway", "vrfRef": "vrf",
+                     "networkRef": "network", "networkRefs": "network", "ipamRefs": "ipam", "vtepIpamRefs": "ipam",
+                     "networkAttachmentRef": "attachment", "sourceNATPoolRef": "snatpool", "parametersRef": "gatewaysettings",
+                     "secretRef": "secret", "jwksConfigMapRef": "configmap", "networks": "network", "ipams": "ipam",
+                     "vrfs": "vrf", "staticRoutes": "route", "egressConfigs": "section", "sourceNATPools": "snatpool",
+                     "networkAttachments": "attachment", "networkAttachmentDefinitions": "networkattachmentdefinition",
+                     "rule": "rule", "listeners": "listener"}
 
 _KEEP_PATHS = {"cluster", "logs", "log", "var", "etc", "proc", "sys", "tmp", "opt", "usr", "api", "resources", "resource",
                "commands", "command", "cmd", "out", "output", "current", "previous", "containers", "container", "files",
@@ -62,13 +74,18 @@ def _references(value: Any, depth: int = 0) -> Iterator[Tuple[str, str]]:
         for key, inner in value.items():
             if key in _REFERENCES and isinstance(inner, str):
                 yield _REFERENCES[key], inner
-            elif key in _REFERENCE_BLOCKS:
+                continue
+            if key in _REFERENCE_LISTS and isinstance(inner, list):
+                for name in inner:
+                    if isinstance(name, str) and not (_REFERENCE_LISTS[key] == "namespace" and _system(name)):
+                        yield _REFERENCE_LISTS[key], name
+            if key in _REFERENCE_BLOCKS:
                 for ref in dicts(inner if isinstance(inner, list) else [inner]):
                     if isinstance(ref.get("name"), str):
                         yield _REFERENCE_BLOCKS[key], ref["name"]
                     if isinstance(ref.get("namespace"), str) and not _system(ref["namespace"]):
                         yield "namespace", ref["namespace"]
-            elif isinstance(inner, (dict, list)):
+            if isinstance(inner, (dict, list)):
                 yield from _references(inner, depth + 1)
 
 

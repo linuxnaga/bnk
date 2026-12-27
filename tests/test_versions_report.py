@@ -55,7 +55,7 @@ def test_image_parsing(image, expected):
 @pytest.mark.parametrize("release,version,labels,spec,flagged", [
     ("2.4.3", "v1.35.2", None, {}, False),
     ("2.4.3", "v1.32.0", None, {}, True),
-    ("2.4.3", "v1.30.1", None, {}, False),
+    ("2.4.3", "v1.30.1", {"f5-tmm": "true"}, {}, False),  # a DPU node
     ("2.4.3", "v1.30.1", None, {"dpu": {"enabled": False}}, True),  # 1.30 is listed for DPU installs only
     ("2.4.3", "v1.33.1", {"node.openshift.io/os_id": "rhel"}, {}, False),
     ("2.4.0", "v1.33.1", {"node.openshift.io/os_id": "rhel"}, {}, True),  # 4.20 was added in 2.4.1

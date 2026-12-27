@@ -6,13 +6,13 @@ import ipaddress
 from collections import defaultdict
 from typing import Any, Dict, Iterator, List, Tuple
 
-from ..logrules import CWC_LOG_DOC, INSTALL_DOC, LICENSE_DOC
+from ..logrules import CWC_LOG_DOC, DOCS, INSTALL_DOC, LICENSE_DOC
 from ..model import CRITICAL, WARNING, Bundle, Finding, Resource, as_int, as_list, clean, dicts, dig
 from . import NotEnoughData, check
 from .workloads import component_of, pods
 
-VLAN_DOC = "https://clouddocs.f5.com/service-proxy/2.2/spk-vlan-crd.html"
-EGRESS_DOC = "https://clouddocs.f5.com/service-proxy/2.0.3/spk-egress-crd.html"
+VLAN_DOC = DOCS + "reference/api-reference/configuration/bnk-gateway/f5spkvlan.html"
+EGRESS_DOC = DOCS + "reference/api-reference/configuration/bnk-gateway/f5spkegress.html"
 LICENSE_DAYS = 30
 ROUTES = ("HTTPRoute", "GRPCRoute", "L4Route")
 
@@ -46,10 +46,12 @@ def license_resource(bundle: Bundle) -> Iterator[Finding]:
         evidence = [f"state: {clean(state) or 'not reported'}"]
         evidence += [clean(f"{c.get('type')}={c.get('status')} {c.get('reason', '')}: {c.get('message', '')}")
                      for c in dicts(r.status.get("conditions"))]
-        fix = ("TMM stays in standby until the license is Active. In connected mode check outbound access and proxy "
-               "settings for the CWC pod. ")
-        if state.lower() == "pendingverification":
-            fix += "In disconnected mode this state means that the manual report and receipt steps are still to be done."
+        fix = "TMM stays in standby until the license is Active. " + {
+            "disconnected": "In disconnected mode, download the report from CWC, submit it to F5, and post the receipt. "
+                            "Telemetry reports are due every month.",
+            "f5licenseproxy": "Check that the CWC pod can reach the F5 License Proxy, and that its CA path is correct.",
+        }.get(str(r.spec.get("operationMode")), "Check outbound access and proxy settings for the CWC pod, which contacts "
+              "F5 directly in connected mode.")
         yield Finding("LIC001", CRITICAL, "The License is not active", r.ref, evidence, fix.strip(), [r.source], LICENSE_DOC,
                       topic="license", resource=r)
 
@@ -153,10 +155,19 @@ def vlans(bundle: Bundle) -> Iterator[Finding]:
                                   [v.source], VLAN_DOC,
                                   topic="vlan", resource=v)
             if ips and len(set(ips)) < replicas[v.namespace]:
-                yield Finding("VLN001", CRITICAL, "VLAN has fewer self IPs than TMM pods", v.ref,
+                yield Finding("VLN001", WARNING, "VLAN has fewer self IPs than TMM pods", v.ref,
                               [f"{field} has {len(set(ips))} addresses, {replicas[v.namespace]} TMM pods in the namespace"],
-                              "Each TMM pod needs its own self IP. Add addresses to the list.", [v.source], VLAN_DOC,
+                              "The extra TMM pods stay in standby and carry no traffic, because each needs its own self IP on "
+                              "every VLAN. Add addresses if they should be active.", [v.source], VLAN_DOC,
                               topic="vlan", resource=v)
+        active, interfaces = v.spec.get("active_interface"), as_list(v.spec.get("interfaces"))
+        if active and interfaces and active not in interfaces:
+            yield Finding("VLN001", CRITICAL, "VLAN's active interface is not one of its interfaces", v.ref,
+                          [clean(f"active_interface: {active}; interfaces: {', '.join(map(str, interfaces))}")],
+                          "Name one of the listed interfaces.", [v.source], VLAN_DOC, topic="vlan", resource=v)
+        if v.spec.get("trunk_hash") == "static" and len(interfaces) != 2:
+            yield Finding("VLN001", CRITICAL, "Static VLAN bonding needs two interfaces", v.ref, [f"{len(interfaces)} interfaces"],
+                          "List exactly two interfaces when trunk_hash is static.", [v.source], VLAN_DOC, topic="vlan", resource=v)
         mtu = v.spec.get("mtu")
         if mtu is not None and not 576 <= as_int(mtu) <= 9198:
             yield Finding("VLN001", CRITICAL, "VLAN MTU is out of range", v.ref, [f"mtu: {clean(mtu)}"],
@@ -204,6 +215,8 @@ def egress(bundle: Bundle) -> Iterator[Finding]:
     for p in pools.values():
         count = sum(1 for t in pods(bundle) if component_of(t.name) == "tmm" and t.namespace == p.namespace)
         lists = as_list(p.spec.get("addressList"))
+        if p.spec.get("sharedSnatAddressEnabled") is True:
+            continue  # all TMM pods share one list
         if lists and len(lists) < count:
             yield Finding("EGR001", WARNING, "SNAT pool has fewer address lists than TMM pods", p.ref,
                           [f"{len(lists)} lists, {count} TMM pods"],

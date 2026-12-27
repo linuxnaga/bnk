@@ -9,6 +9,7 @@ from typing import Any, Dict, List
 from . import __version__
 from .causes import Node, tree
 from .model import CRITICAL, SEVERITIES, WARNING, Bundle, CheckResult, Finding, Moment, clean, dig
+from .modes import detect
 from .timeline import first_trouble
 
 _COLOR = {CRITICAL: "\033[1;31m", WARNING: "\033[1;33m", "info": "\033[1;36m"}
@@ -25,6 +26,7 @@ def summary(bundle: Bundle) -> Dict[str, Any]:
                               if dig(n.raw, "status", "nodeInfo", "kubeletVersion")}),
         "bnk_manifest": sorted({str(c.spec["manifestVersion"]) for c in bundle.of("CNEInstance")
                                 if c.spec.get("manifestVersion")}),
+        "deployment": {k: v for k, v in vars(detect(bundle)).items() if v is not None and v != ""},
         "files": dict(Counter(f.category for f in bundle.files)),
         "resources": dict(sorted(Counter(r.kind for r in bundle.resources).items())),
     }
@@ -63,6 +65,8 @@ def facts(bundle: Bundle) -> List[str]:
         out.append(f"Newest event or log time: {s['bundle_time']}")
     if s["bnk_manifest"]:
         out.append("BNK release manifest: " + clean(", ".join(s["bnk_manifest"])))
+    if detect(bundle).describe():
+        out.append("Deployment: " + clean(detect(bundle).describe()))
     if s["kubernetes"]:
         out.append("Kubernetes: " + clean(", ".join(s["kubernetes"])))
     out.append(f"Read {len(bundle.files)} files and {len(bundle.resources)} Kubernetes objects")

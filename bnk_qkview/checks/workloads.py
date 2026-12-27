@@ -9,6 +9,7 @@ from typing import Any, Dict, Iterator, List, Tuple
 
 from ..logrules import DOCS, INSTALL_DOC, ISSUES_DOC, component_of
 from ..model import CRITICAL, INFO, WARNING, Bundle, Finding, Resource, as_int, clean, dicts, dig, parse_time
+from ..modes import DPU, HOST, detect, feature_on
 from . import check
 
 _IMAGE = {"ImagePullBackOff", "ErrImagePull", "InvalidImageName", "ErrImageNeverPull"}
@@ -42,14 +43,14 @@ def _terminated(container: Dict[str, Any]) -> Dict[str, Any]:
     return dig(container, "state", "terminated") or dig(container, "lastState", "terminated") or {}
 
 
-def _crash_fix(pod: Resource) -> str:
+def _crash_fix(bundle: Bundle, pod: Resource) -> str:
     component = component_of(pod.name)
     if component == "tmm":
         fix = ("Read the previous log of the f5-tmm container, then verify hugepages, the vfio_pci module and "
                "the SR-IOV resources on the node.")
         env = {str(e.get("name")) for c in dicts(pod.spec.get("containers")) for e in dicts(c.get("env"))}
         found = [v for v in _TMM_ENV if v in env]
-        if found:
+        if found and detect(bundle).platform != HOST:  # F5's host install sets them on purpose
             fix += f" This pod sets {' and '.join(found)}, which F5 says to remove on DPU installs when TMM crashes."
         return fix
     if component == "multus":
@@ -68,7 +69,7 @@ def cannot_start(bundle: Bundle) -> Iterator[Finding]:
                 last = _terminated(c)
                 if last.get("reason") == "OOMKilled":
                     continue  # POD002 says it better
-                topic, title, fix = "crash", "Container is in a crash loop", _crash_fix(pod)
+                topic, title, fix = "crash", "Container is in a crash loop", _crash_fix(bundle, pod)
                 message = f"last exit code {last.get('exitCode', '?')} ({last.get('reason', 'unknown reason')})"
             elif reason in _IMAGE:
                 topic, title = "image", "Container image cannot be pulled"
@@ -88,7 +89,7 @@ def cannot_start(bundle: Bundle) -> Iterator[Finding]:
         if re.search(r"CrashLoopBackOff|ImagePull|CreateContainer|RunContainer|InvalidImage|OOMKilled|Error", state):
             yield Finding("POD001", CRITICAL, "Pod is failing", _pod(row),
                           [f"status {state}, ready {row.raw['ready']}/{row.raw['total']}, restarts {row.raw['restarts']}"],
-                          _crash_fix(row), [row.source], INSTALL_DOC,
+                          _crash_fix(bundle, row), [row.source], INSTALL_DOC,
                           topic="crash", resource=row)
 
 
@@ -101,7 +102,7 @@ def oom(bundle: Bundle) -> Iterator[Finding]:
                 continue
             limit = next((dig(s, "resources", "limits", "memory") for key in ("initContainers", "containers")
                           for s in dicts(pod.spec.get(key)) if s.get("name") == c.get("name")), None)
-            fix = _crash_fix(pod) if component_of(pod.name) in ("tmm", "multus") else (
+            fix = _crash_fix(bundle, pod) if component_of(pod.name) in ("tmm", "multus") else (
                 "Raise this container's memory limit, then watch whether its use keeps growing.")
             yield Finding("POD002", CRITICAL, "Container was OOMKilled", f"{pod.ref}, container {c.get('name', '?')}",
                           [f"finished at {last.get('finishedAt', '?')}", f"memory limit: {limit or 'not set'}",
@@ -124,8 +125,9 @@ def unscheduled(bundle: Bundle) -> Iterator[Finding]:
                 hints.append("The SR-IOV device plugin is not offering the interfaces that TMM asks for. Check its "
                              "pod and its configuration map.")
             if "selector" in low or "affinity" in low:
-                hints.append("No node has the labels the pod asks for. TMM nodes need app=f5-tmm on host installs, or "
-                             "f5-tmm=true on DPU installs.")
+                hints.append("No node has the labels the pod asks for. TMM nodes need " + {
+                    HOST: "app=f5-tmm.", DPU: "f5-tmm=true."}.get(
+                        detect(bundle).platform or "", "app=f5-tmm on host installs, or f5-tmm=true on DPU installs."))
             if "taint" in low:
                 hints.append("A node taint blocks the pod. Add a toleration or remove the taint.")
             if "persistentvolumeclaim" in low:
@@ -224,7 +226,13 @@ _EXPECTED = (
 @check("CMP001", "Core BNK components are present", "Pod", "PodRow")
 def components(bundle: Bundle) -> Iterator[Finding]:
     present = {component_of(p.name) for p in pods(bundle) + rows(bundle)}
-    for name, severity, why in _EXPECTED:
+    instances = bundle.of("CNEInstance")
+    expected = list(_EXPECTED)
+    if instances:
+        expected.append(("flo", WARNING, "The lifecycle operator installs and repairs the CNEInstance."))
+    if any(feature_on(c, "firewallACL") for c in instances):
+        expected.append(("afm", CRITICAL, "The firewall is on in the CNEInstance, and it needs this pod."))
+    for name, severity, why in expected:
         if name not in present:
             yield Finding("CMP001", severity, f"No {name} pod in the bundle", name, [why],
                           "Either it is not running or the qkview was limited to some pods or namespaces. Check which "

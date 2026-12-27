@@ -52,6 +52,15 @@ _PLURALS = {
     "grpcroutes": "GRPCRoute", "l4routes": "L4Route", "referencegrants": "ReferenceGrant",
     "licenses": "License", "cneinstances": "CNEInstance", "bnkgatewayclasses": "BnkGatewayClass",
     "f5-spk-vlans": "F5SPKVlan", "f5-spk-egresses": "F5SPKEgress", "f5-spk-snatpools": "F5SPKSnatpool",
+    "f5-spk-staticroutes": "F5SPKStaticRoute", "f5-big-fw-policies": "F5BigFwPolicy",
+    "f5-big-fw-rulelists": "F5BigFwRulelist", "f5-big-cne-addresslists": "F5BigCneAddresslist",
+    "f5-big-cne-portlists": "F5BigCnePortlist", "f5-big-cne-irules": "F5BigCneIrule",
+    "f5-big-log-hslpubs": "F5BigLogHslpub", "f5-big-log-profiles": "F5BigLogProfile",
+    "vrfs": "Vrf", "vxlans": "Vxlan", "globalroutingconfigs": "GlobalRoutingConfig", "routingconfigs": "RoutingConfig",
+    "routingtemplates": "RoutingTemplate", "infras": "Infra", "gatewaysettings": "GatewaySettings",
+    "egressgateways": "EgressGateway", "secpolicies": "SecPolicy", "netpolicies": "NetPolicy",
+    "bnksecpolicies": "BNKSecPolicy", "bnknetpolicies": "BNKNetPolicy", "namespaces": "Namespace",
+    "configmaps": "ConfigMap", "secrets": "Secret", "network-attachment-definitions": "NetworkAttachmentDefinition",
 }
 _POD_TABLE = re.compile(rb"(NAMESPACE\s+)?NAME\s+READY\s+STATUS\s+RESTARTS")
 _LICENSE_KEYS = ("LicenseStatus", "InitialRegistrationStatus", "SwitchLicenseStatus")
@@ -254,6 +263,8 @@ def _collect(bundle: Bundle, seen: set, rel: str, doc: Any, hint: str, depth: in
 
     if isinstance(doc.get("items"), list):
         inner = kind[:-4] if kind.endswith("List") and kind != "List" else hint
+        if inner:
+            bundle.listed.add(inner)
         for item in doc["items"]:
             if isinstance(item, dict):
                 if inner and not item.get("kind"):

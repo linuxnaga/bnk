@@ -39,6 +39,8 @@ def _parser() -> argparse.ArgumentParser:
     a.add_argument("--flat", action="store_true", help="list every finding by itself, without linking causes")
 
     a.add_argument("--release", metavar="X.Y.Z", help="the BNK release, when the qkview does not say")
+    a.add_argument("--mode", choices=("auto", "host", "dpu"), default="auto",
+                   help="where TMM runs. The default is to find out from the qkview")
     a.add_argument("--manifest", metavar="FILE", help="F5 release manifest (bigip-k8s-manifest-*.yaml) to compare images with")
 
     t = sub.add_parser("timeline", help="show events, restarts, changes and log errors in time order")
@@ -171,6 +173,8 @@ def _run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         return _timeline(parser, args, bundle, moments, times)
 
     bundle.now, bundle.release, bundle.manifest = times.get("now"), options.get("release"), options.get("manifest")
+    bundle.platform = None if args.mode == "auto" else args.mode
+    bundle.mode = None  # work it out again, now that the options are known
     findings, results = run_all(bundle)
     known, result = knownissues.match(bundle, findings)
     findings += known

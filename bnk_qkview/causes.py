@@ -21,6 +21,8 @@ Test = Callable[[Bundle, Finding, Finding], Optional[bool]]
 # "missing" is not here: that pod may simply not have been collected, so it explains nothing.
 POD_DOWN = ("crash", "oom", "image", "container-config", "unscheduled", "failed", "stuck")
 POD_ANY = POD_DOWN + ("not-ready", "restarts")
+CONDITIONS = ("condition-accepted", "condition-programmed", "condition-ready", "condition-resolvedrefs",
+              "condition-reconciled")
 LICENSE = ("license", "license-status", "log-LOG010", "log-LOG011", "log-LOG012", "log-LOG026")
 
 
@@ -203,6 +205,22 @@ def instance_pod(b: Bundle, c: Finding, e: Finding) -> Optional[bool]:
     return LIKELY if e.resource and e.resource.kind in ("CNEInstance", "BnkGatewayClass") else None
 
 
+def kinds(*names: str) -> Test:
+    def test(b: Bundle, c: Finding, e: Finding) -> Optional[bool]:
+        return LIKELY if e.resource and e.resource.kind in names else None
+    return test
+
+
+def tmm_sandbox(b: Bundle, c: Finding, e: Finding) -> Optional[bool]:
+    return LIKELY if component(e) == "tmm" and "failedcreatepodsandbox" in e.title.lower() else None
+
+
+def global_routing(b: Bundle, c: Finding, e: Finding) -> Optional[bool]:
+    if c.severity == WARNING or not c.resource or not e.resource:
+        return None
+    return DIRECT if (c.resource.kind, e.resource.kind) == ("GlobalRoutingConfig", "RoutingConfig") else None
+
+
 def _rule(causes, effects, test: Test, why: str) -> CauseRule:
     as_set = lambda v: frozenset((v,) if isinstance(v, str) else v)  # noqa: E731
     return CauseRule(as_set(causes), as_set(effects), test, why)
@@ -228,6 +246,16 @@ RULES: Tuple[CauseRule, ...] = (
     _rule("sriov", ("unscheduled",), mentions("nvidia.com/", "sriov"), "the scheduler asks for these devices"),
     _rule("sriov", "crash", tmm_on_node, "TMM needs these devices on its node"),
     _rule("event", ("stuck", "container-config"), blocking_event, "the event says what the pod waits for"),
+    _rule("attachment", ("unscheduled", "stuck", "crash"), parts(effect="tmm"), "TMM needs its network attachments"),
+    _rule("attachment", "event", tmm_sandbox, "TMM needs its network attachments"),
+    _rule("static-route", "log-LOG002", parts(effect="tmm"), "TMM cannot resolve this route"),
+    _rule("license-settings", ("license", "license-status", "log-LOG011", "log-LOG026"), parts(), "CWC cannot license with these settings"),
+    _rule(("reference", "mode", "static-route"), CONDITIONS, same_object, "the resource cannot work as it is written"),
+    _rule("feature-firewallACL", CONDITIONS, kinds("F5BigFwPolicy", "F5BigFwRulelist", "SecPolicy", "BNKSecPolicy"),
+          "the firewall is off"),
+    _rule("feature-dynamicRouting", CONDITIONS, kinds("GlobalRoutingConfig", "RoutingConfig"), "dynamic routing is off"),
+    _rule("maintenance", ("condition-reconciled", "condition-available", "mixed-images"), parts(), "the operator repairs nothing in this mode"),
+    _rule("reference", CONDITIONS, global_routing, "tenant routing waits for the global routing"),
     _rule("log-LOG001", ("crash", "restarts"), parts(effect="tmm"), "TMM stops when it cannot bind its driver"),
     _rule("log-LOG006", ("crash", "stuck"), parts(effect="multus"), "multus cannot install its shim"),
     _rule("log-LOG022", ("crash", "restarts"), same_component, "the log shows this component crashing"),

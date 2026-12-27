@@ -6,8 +6,9 @@ from collections import defaultdict
 from typing import Dict, Iterator, List, Set, Tuple
 
 from .. import releases
+from ..modes import DPU, HOST, detect
 from ..logrules import DOCS
-from ..model import CRITICAL, INFO, WARNING, Bundle, Finding, clean, dicts, dig
+from ..model import CRITICAL, INFO, WARNING, Bundle, Finding, clean, dicts
 from . import NotEnoughData, check
 from .workloads import pods
 
@@ -59,7 +60,7 @@ def platform(bundle: Bundle) -> Iterator[Finding]:
     listed = releases.SUPPORTED.get(release)
     if listed is None:
         raise NotEnoughData(f"no list of supported platforms is on file for BNK {releases.show(release)}")
-    dpu = [dig(c.raw, "spec", "dpu", "enabled") for c in bundle.of("CNEInstance")]
+    mode = detect(bundle).platform
     groups: Dict[Tuple[bool, str], List[str]] = defaultdict(list)
     for n in bundle.of("Node"):
         version = releases.kubernetes(n)
@@ -73,7 +74,7 @@ def platform(bundle: Bundle) -> Iterator[Finding]:
                 continue
         else:
             running, label = version, "Kubernetes"
-            allowed = listed.host if dpu and all(d is False for d in dpu) else listed.dpu | listed.host
+            allowed = {HOST: listed.host, DPU: listed.dpu}.get(mode or "", listed.dpu | listed.host)
         if running not in allowed:
             yield Finding("VER003", WARNING, f"{label} {running} is not on F5's list for this release",
                           f"{len(nodes)} node{'s' if len(nodes) != 1 else ''}",

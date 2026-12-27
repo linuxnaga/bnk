@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 CRITICAL, WARNING, INFO = "critical", "warning", "info"
 SEVERITIES = (CRITICAL, WARNING, INFO)  # most severe first
@@ -149,6 +149,9 @@ class Bundle:
     latest: Optional[datetime] = None  # newest event or log time, close to collection time
     now: Optional[datetime] = None  # set by --now
     release: Optional[Tuple[int, int, int]] = None  # set by --release
+    platform: Optional[str] = None  # host or dpu, set by --mode
+    mode: Any = None  # filled in by modes.detect
+    listed: Set[str] = field(default_factory=set)  # kinds for which the bundle holds a list, even an empty one
     manifest: Optional[Dict[str, Any]] = None  # the F5 release manifest, set by --manifest
     _index: Dict[Tuple[str, str, str], Resource] = field(default_factory=dict, repr=False)
     _indexed: int = field(default=-1, repr=False)
@@ -167,6 +170,15 @@ class Bundle:
                 self._index.setdefault((r.kind, r.namespace, r.name), r)
             self._indexed = len(self.resources)
         return self._index.get((kind, namespace, name))
+
+    def collected(self, kind: str, namespace: Optional[str]) -> bool:
+        """Whether a missing object of this kind is really missing. A qkview can leave out kinds and namespaces.
+
+        An empty list does not say which namespace it was made for, so it only counts when no namespace is asked for.
+        """
+        if kind in self.listed and not namespace:
+            return True
+        return any(r.kind == kind and (namespace is None or r.namespace == namespace) for r in self.resources)
 
     def has(self, category: str) -> bool:
         return any(f.category == category for f in self.files)

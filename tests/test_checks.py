@@ -5,6 +5,8 @@ from bnk_qkview.checks import run_all
 from bnk_qkview.loader import load
 from bnk_qkview.model import parse_time
 
+# The sample has no data for these. Most are about resources that many clusters do not use.
+NOT_IN_SAMPLE = ["LIC002", "MOD002", "BGP001", "SRT001", "INF001", "GWS001", "FWL001", "FWL002", "POL001", "HSL001", "VER006"]
 LAYOUTS = ["lists", "typed", "yaml", "single", "nested"]
 
 
@@ -20,7 +22,7 @@ def run(tmp_path, objects, logs=None, layout="lists", now=None):
 def test_healthy_cluster_has_no_findings(tmp_path, layout):
     findings, results = run(tmp_path, healthy(), {"logs/f5-tmm.log": "2026-12-01T10:00:00Z all good\n"}, layout)
     assert findings == []
-    assert [c for c, r in results.items() if r.status == "skipped"] == ["LIC002", "VER006"]
+    assert [c for c, r in results.items() if r.status == "skipped"] == NOT_IN_SAMPLE
 
 
 @pytest.mark.parametrize("layout", LAYOUTS)
@@ -47,8 +49,6 @@ CASES = [
     ("NOD001", "not Ready", obj("Node", "worker-1", labels={"app": "f5-tmm"}, status={"conditions": [cond("Ready", "Unknown")]})),
     ("NOD003", "no hugepages", obj("Node", "worker-1", labels={"app": "f5-tmm"}, status={
         "conditions": [cond("Ready")], "allocatable": {"hugepages-2Mi": "0"}})),
-    ("NOD003", "scalable function", obj("Node", "worker-1", labels={"f5-tmm": "true"}, status={
-        "conditions": [cond("Ready")], "allocatable": {"hugepages-2Mi": "4Gi", "nvidia.com/bf3_p0_sf": "0"}})),
     ("PVC001", "not bound", obj("PersistentVolumeClaim", "cluster-wide-controller", CORE, status={"phase": "Pending"})),
     ("PVC002", "storage class", obj("CNEInstance", "bnk", NS, "k8s.f5.com/v1", spec={"storageClassName": "gone"})),
     ("CRT001", "not Ready", obj("ClusterIssuer", "f5-cne-internal-ca", api="cert-manager.io/v1",
@@ -87,7 +87,7 @@ def test_vlan_needs_one_self_ip_for_each_tmm(tmp_path):
 
 
 def test_egress_hint_when_metadata_name_is_used(tmp_path):
-    findings, _ = run(tmp_path, replace(healthy(), CASES[19][2]))
+    findings, _ = run(tmp_path, replace(healthy(), next(c[2] for c in CASES if c[0] == "EGR001")))
     assert "egress_pool" in next(f for f in findings if f.check == "EGR001").fix
 
 

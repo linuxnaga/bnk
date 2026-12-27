@@ -7,6 +7,7 @@ from typing import Any, Iterator, List
 
 from ..logrules import DOCS, INSTALL_DOC, ISSUES_DOC
 from ..model import CRITICAL, WARNING, Bundle, Finding, Resource, clean, dicts, dig, parse_time
+from ..modes import DPU, HOST, detect
 from . import NotEnoughData, check
 from .workloads import component_of, in_scope, pods
 
@@ -14,7 +15,7 @@ LABEL_DOC = DOCS + "install/bnk-host-self-managed-flo/prepare-your-computer-and-
 EXPIRY_DAYS = 30
 
 
-def _quantity(value: Any) -> int:
+def quantity(value: Any) -> int:
     """A Kubernetes quantity, enough for hugepages and device counts."""
     m = re.fullmatch(r"(\d+)(Ki|Mi|Gi|Ti|k|M|G|T)?", str(value or "0"))
     if not m:
@@ -45,14 +46,20 @@ def nodes(bundle: Bundle) -> Iterator[Finding]:
                               topic="node-pressure", resource=n)
 
 
+def label_advice(bundle: Bundle) -> str:
+    host, dpu = "kubectl label node <NODE> app=f5-tmm", "kubectl label node <DPU_NODE> f5-tmm=true"
+    mode = detect(bundle).platform
+    if mode:
+        return f"Label the TMM nodes: {dpu if mode == DPU else host}."
+    return f"Label the TMM nodes: {host} on host installs, or {dpu} on DPU installs."
+
+
 @check("NOD002", "A node is labelled for TMM", "Node")
 def labels(bundle: Bundle) -> Iterator[Finding]:
     if not tmm_nodes(bundle):
         yield Finding("NOD002", CRITICAL, "No node is labelled for TMM", f"{len(bundle.of('Node'))} nodes",
                       ["no node has app=f5-tmm or f5-tmm=true, and no TMM pod is placed on a node"],
-                      "Label the TMM nodes: kubectl label node <NODE> app=f5-tmm on host installs, or "
-                      "kubectl label node <DPU_NODE> f5-tmm=true on DPU installs. Ignore this if your CNEInstance "
-                      "uses another node selector.", [], LABEL_DOC,
+                      label_advice(bundle) + " Ignore this if your CNEInstance uses another node selector.", [], LABEL_DOC,
                       topic="tmm-label")
 
 
@@ -64,14 +71,18 @@ def devices(bundle: Bundle) -> Iterator[Finding]:
     for n in chosen:
         have = n.status["allocatable"]
         pages = {k: v for k, v in have.items() if str(k).startswith("hugepages-")}
-        if not any(_quantity(v) for v in pages.values()):
+        if not any(quantity(v) for v in pages.values()):
             yield Finding("NOD003", CRITICAL, "TMM node has no hugepages", n.ref,
                           [", ".join(f"{k}={v}" for k, v in sorted(pages.items())) or "no hugepages resource listed"],
                           "Reserve 2 MiB hugepages on the node, enough for every TMM pod it will run, and restart "
                           "the kubelet.", [n.source], LABEL_DOC,
                           topic="hugepages", resource=n)
-        for key, value in sorted(have.items()):
-            if re.match(r"nvidia\.com/bf3_p\d_sf$", str(key)) and _quantity(value) == 0:
+        mode = detect(bundle).platform
+        functions = {str(k): v for k, v in have.items() if re.match(r"nvidia\.com/bf3_p\d_sf$", str(k))}
+        if mode == DPU and not functions and not any(quantity(v) for k, v in have.items() if str(k).startswith("nvidia.com/")):
+            functions = {"nvidia.com/bf3_p0_sf": "not listed", "nvidia.com/bf3_p1_sf": "not listed"}
+        for key, value in sorted(functions.items()) if mode != HOST else ():
+            if quantity(value) == 0:
                 yield Finding("NOD003", CRITICAL, "SR-IOV scalable function is not available", n.ref,
                               [f"{key}={value}"],
                               "Check the SR-IOV device plugin pod's log (label app=sriovdp in kube-system) and that "

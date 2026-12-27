@@ -124,8 +124,9 @@ def test_rule_topics_exist():
     import re
     from bnk_qkview.logrules import RULES
     code = "".join(p.read_text() for p in pathlib.Path(causes.__file__).parent.glob("checks/*.py"))
-    known = set(re.findall(r'topic="([\w-]+)"', code)) | {"log-" + r.id for r in RULES}
+    known = set(re.findall(r'topic\s?=\s?"([\w-]+)"', code)) | {"log-" + r.id for r in RULES}
     known |= {"crash", "image", "container-config", "certificate", "issuer"}
+    known |= {"feature-firewallACL", "feature-dynamicRouting"}
     known |= {f"condition-{c}" for c in ("accepted", "reconciled", "available", "programmed", "ready", "resolvedrefs")}
     used = set().union(*(r.causes | r.effects for r in causes.RULES))
     assert used <= known

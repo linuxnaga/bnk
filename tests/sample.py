@@ -54,7 +54,7 @@ def healthy():
     return [
         pod("f5-tmm-abc", NS, [container("f5-tmm"), container("f5-tmm-debug")]),
         pod("f5-cne-controller-abc", NS), pod("f5-spk-cwc-abc", CORE),
-        pod("f5-dssm-db-0", CORE), pod("f5-rabbit-abc", CORE),
+        pod("f5-dssm-db-0", CORE), pod("f5-lifecycle-operator-abc", CORE), pod("f5-rabbit-abc", CORE),
         obj("Node", "worker-1", labels={"app": "f5-tmm"},
             status={"conditions": [cond("Ready")], "allocatable": {"hugepages-2Mi": "16Gi"},
                     "nodeInfo": {"kubeletVersion": "v1.35.0"}}),
