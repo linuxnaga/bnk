@@ -27,4 +27,5 @@ def signatures(bundle: Bundle) -> Iterator[Finding]:
             summary += f", from {min(times):%Y-%m-%d %H:%M:%S} to {max(times):%Y-%m-%d %H:%M:%S} UTC"
         samples = [f"{h.source}:{n}: {text}" for h in hits for n, text in h.samples]
         yield Finding(rule.id, rule.severity, rule.title, component or "unknown component",
-                      [summary] + samples[:3], rule.fix, [h.source for h in hits], rule.doc)
+                      [summary] + samples[:3], rule.fix, [h.source for h in hits], rule.doc,
+                      topic="log-" + rule.id, component=component)

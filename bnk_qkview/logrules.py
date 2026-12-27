@@ -130,12 +130,27 @@ RULES = (
           "Find the process named in the line, and raise its memory limit or free memory on the node.",
           INSTALL_DOC),
     _rule("LOG022", CRITICAL, "A process crashed",
-          r"\bsegfault at\b|SIGSEGV|(?:^|\s)panic: |fatal error: ", ["segfault", "sigsegv", "panic: ", "fatal error: "],
+          r"\bsegfault at\b|SIGSEGV|(?:^|[^\w])panic: |fatal error: ", ["segfault", "sigsegv", "panic: ", "fatal error: "],
           "Collect the core file and open a case with F5 Support, with the log lines around this one.",
           INSTALL_DOC),
     _rule("LOG023", CRITICAL, "No hugepages are configured on a node",
           r"^HugePages_Total:\s+0\s*$", ["hugepages_total"],
           "If TMM runs on this node, reserve 2 MiB hugepages and restart the kubelet.", INSTALL_DOC),
+    _rule("LOG024", CRITICAL, "The controller could not open a port",
+          r"bind: address already in use", ["bind: address already in use"],
+          "Two containers in the pod want the same port. Change one of them in the Helm values.", INSTALL_DOC,
+          ["controller"]),
+    _rule("LOG025", CRITICAL, "The controller could not configure TMM",
+          r"Could not configure TMM", ["could not configure tmm"],
+          "TMM can be left with only part of its configuration. Check that TMM is healthy, then look at the reason in "
+          "the line.", INSTALL_DOC, ["controller"]),
+    _rule("LOG026", CRITICAL, "The license key could not be verified",
+          r"JWT verification failed", ["jwt verification failed"],
+          "Check that the key is complete. If the line also names an expired certificate, the key set that CWC uses to "
+          "verify it is out of date.", LICENSE_DOC),
+    _rule("LOG027", WARNING, "The metrics operator timed out",
+          r"query timed out in expression evaluation", ["query timed out in expression evaluation"],
+          "Metrics can be late or missing. Traffic is not affected.", INSTALL_DOC, ["observer"]),
 )
 RULES_BY_ID = {r.id: r for r in RULES}
 # Most lines match nothing. Plain searches for these over whole blocks are many

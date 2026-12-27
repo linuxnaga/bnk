@@ -1,4 +1,4 @@
-"""Read an extracted qkview.
+"""Read a qkview, extracted or still packed.
 
 F5 does not publish the internal layout of a BNK qkview, so nothing here
 depends on fixed paths. Every file is classified by what it contains, and
@@ -52,6 +52,15 @@ _PLURALS = {
     "grpcroutes": "GRPCRoute", "l4routes": "L4Route", "referencegrants": "ReferenceGrant",
     "licenses": "License", "cneinstances": "CNEInstance", "bnkgatewayclasses": "BnkGatewayClass",
     "f5-spk-vlans": "F5SPKVlan", "f5-spk-egresses": "F5SPKEgress", "f5-spk-snatpools": "F5SPKSnatpool",
+    "f5-spk-staticroutes": "F5SPKStaticRoute", "f5-big-fw-policies": "F5BigFwPolicy",
+    "f5-big-fw-rulelists": "F5BigFwRulelist", "f5-big-cne-addresslists": "F5BigCneAddresslist",
+    "f5-big-cne-portlists": "F5BigCnePortlist", "f5-big-cne-irules": "F5BigCneIrule",
+    "f5-big-log-hslpubs": "F5BigLogHslpub", "f5-big-log-profiles": "F5BigLogProfile",
+    "vrfs": "Vrf", "vxlans": "Vxlan", "globalroutingconfigs": "GlobalRoutingConfig", "routingconfigs": "RoutingConfig",
+    "routingtemplates": "RoutingTemplate", "infras": "Infra", "gatewaysettings": "GatewaySettings",
+    "egressgateways": "EgressGateway", "secpolicies": "SecPolicy", "netpolicies": "NetPolicy",
+    "bnksecpolicies": "BNKSecPolicy", "bnknetpolicies": "BNKNetPolicy", "namespaces": "Namespace",
+    "configmaps": "ConfigMap", "secrets": "Secret", "network-attachment-definitions": "NetworkAttachmentDefinition",
 }
 _POD_TABLE = re.compile(rb"(NAMESPACE\s+)?NAME\s+READY\s+STATUS\s+RESTARTS")
 _LICENSE_KEYS = ("LicenseStatus", "InitialRegistrationStatus", "SwitchLicenseStatus")
@@ -60,6 +69,10 @@ _LICENSE_KEYS = ("LicenseStatus", "InitialRegistrationStatus", "SwitchLicenseSta
 def load(root: str, on_file=None) -> Bundle:
     bundle = Bundle(root=root)
     seen: set = set()
+    if os.path.isfile(root):
+        with open(root, "rb") as fh:
+            _archive(bundle, seen, "", os.path.getsize(root), fh, depth=-1)
+        return _finish(bundle)
     for path, size in _walk(root, bundle):
         rel = os.path.relpath(path, root).replace(os.sep, "/")
         if on_file:
@@ -69,6 +82,10 @@ def load(root: str, on_file=None) -> Bundle:
                 _file(bundle, seen, rel, size, fh, depth=0)
         except OSError as exc:
             bundle.files.append(FileRecord(rel, size, "error", exc.strerror or type(exc).__name__))
+    return _finish(bundle)
+
+
+def _finish(bundle: Bundle) -> Bundle:
     for r in bundle.of("Event"):
         for key in ("lastTimestamp", "eventTime"):
             bundle.note_time(parse_time(r.raw.get(key)))
@@ -124,8 +141,11 @@ def _file(bundle: Bundle, seen: set, rel: str, size: int, fh: IO[bytes], depth: 
 
 
 def _archive(bundle: Bundle, seen: set, rel: str, size: int, fh: IO[bytes], depth: int) -> None:
+    """Read a tar file in place. `rel` is empty for the qkview itself, so that its files have the
+    same paths as when it is extracted first."""
+    label = rel or os.path.basename(bundle.root)
     if depth >= MAX_ARCHIVE_DEPTH:
-        bundle.files.append(FileRecord(rel, size, "error", "archives nested too deeply, not read"))
+        bundle.files.append(FileRecord(label, size, "error", "archives nested too deeply, not read"))
         return
     count = 0
     try:
@@ -138,11 +158,11 @@ def _archive(bundle: Bundle, seen: set, rel: str, size: int, fh: IO[bytes], dept
                 count += 1
                 inner = tar.extractfile(member)
                 if inner is not None:
-                    _file(bundle, seen, f"{rel}!{member.name}", member.size, inner, depth + 1)
-        bundle.files.append(FileRecord(rel, size, "archive", f"{count} files read in place"))
+                    _file(bundle, seen, f"{rel}!{member.name}" if rel else re.sub(r"^\./", "", member.name), member.size, inner, depth + 1)
+        bundle.files.append(FileRecord(label, size, "archive", f"{count} files read in place"))
     except (tarfile.TarError, OSError, EOFError, zlib.error) as exc:
         bundle.files.append(
-            FileRecord(rel, size, "error", f"archive only partly read ({count} files): {clean(exc, 120)}")
+            FileRecord(label, size, "error", f"archive only partly read ({count} files): {clean(exc, 120)}")
         )
 
 
@@ -243,6 +263,8 @@ def _collect(bundle: Bundle, seen: set, rel: str, doc: Any, hint: str, depth: in
 
     if isinstance(doc.get("items"), list):
         inner = kind[:-4] if kind.endswith("List") and kind != "List" else hint
+        if inner:
+            bundle.listed.add(inner)
         for item in doc["items"]:
             if isinstance(item, dict):
                 if inner and not item.get("kind"):
